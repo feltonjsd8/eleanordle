@@ -181,6 +181,25 @@
   font-weight: 600;
 }
 
+.speedle-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #1f4b99;
+  font-size: 0.95rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.speedle-status--low {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
 .mode-header {
   display: flex;
   align-items: center;
@@ -707,4 +726,23 @@
 
 .wordle.dark:not(.contrast) .contrast-icon {
   color: #d7dadc;
+}
+
+.speedle-hud {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1.25rem;
+  margin: 0.35rem auto 0.5rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(120, 124, 126, 0.14);
+  font-size: 0.95rem;
+  font-weight: 600;
+  width: fit-content;
+}
+
+.speedle-timer-low {
+  color: #e53935;
+  font-weight: 700;
 }

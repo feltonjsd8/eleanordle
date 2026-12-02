@@ -1,8 +1,8 @@
-import React, { useReducer, useEffect, useRef, useCallback } from 'react';
+import React, { useReducer, useEffect, useRef, useCallback, useState } from 'react';
 import '../styles/Wordle.css';
 import { getRandomWord, getWordDefinition, isValidWord, getDictionaryWords } from '../services/dictionaryService';
 import DAILY_WORDS from '../services/wordList';
-import { loadStats, recordGameResult } from '../services/statsService';
+import { loadStats, recordGameResult, recordSpeedleResult } from '../services/statsService';
 import { maskWordInText } from '../services/textMasking';
 import WordModal from './WordModal';
 import DefinitionModal from './DefinitionModal';
@@ -13,6 +13,8 @@ const GAME_MODE_DAILY = 'daily';
 const GAME_MODE_PRACTICE = 'practice';
 const GAME_MODE_LADDER = 'ladder';
 const GAME_MODE_DAILY_LADDER = 'daily-ladder';
+const GAME_MODE_SPEEDLE = 'speedle';
+const SPEEDLE_DURATION_SECONDS = 120;
 const MAX_GUESSES = 6;
 const DEFAULT_WORD_LENGTH = 5;
 const LADDER_WORD_LENGTHS = [4, 5, 6];
@@ -36,6 +38,7 @@ const getModeLabel = (mode) => {
   if (mode === GAME_MODE_DAILY) return 'DAILY';
   if (mode === GAME_MODE_DAILY_LADDER) return 'DAILY';
   if (mode === GAME_MODE_LADDER) return 'LADDER';
+  if (mode === GAME_MODE_SPEEDLE) return 'SPEEDLE';
   return 'INFINITE';
 };
 
@@ -176,6 +179,10 @@ const initialState = {
   ladderCompletedStages: [],
   ladderGuessCounts: [],
   ladderTotalGuesses: 0,
+  speedleTimeLeft: SPEEDLE_DURATION_SECONDS,
+  speedleScore: 0,
+  speedleActive: false,
+  speedleIsNewHighScore: false,
   animateScore: false,
   animateStreak: false,
   stats: null,
@@ -210,6 +217,10 @@ function reducer(state, action) {
         ladderWords: action.ladderWords || [],
         ladderStageIndex: action.ladderStageIndex || 0,
         ladderCompletedStages: action.ladderCompletedStages || [],
+        speedleTimeLeft: action.speedleTimeLeft !== undefined ? action.speedleTimeLeft : SPEEDLE_DURATION_SECONDS,
+        speedleScore: action.speedleScore !== undefined ? action.speedleScore : 0,
+        speedleActive: action.speedleActive !== undefined ? action.speedleActive : false,
+        speedleIsNewHighScore: action.speedleIsNewHighScore !== undefined ? action.speedleIsNewHighScore : false,
         ladderGuessCounts: action.ladderGuessCounts || [],
         ladderTotalGuesses: action.ladderTotalGuesses || 0,
       };
@@ -308,6 +319,27 @@ function reducer(state, action) {
       return { ...state, wrongPositionHistory: action.wrongPositionHistory };
     case 'SET_GAME_MODE':
       return { ...state, gameMode: action.gameMode };
+    case 'SET_SPEEDLE_TIME_LEFT':
+      return { ...state, speedleTimeLeft: action.speedleTimeLeft };
+    case 'INCREMENT_SPEEDLE_SCORE':
+      return { ...state, speedleScore: state.speedleScore + 1 };
+    case 'SET_SPEEDLE_RUN_END':
+      return {
+        ...state,
+        gameOver: true,
+        isSuccess: state.speedleScore > 0,
+        speedleActive: false,
+        speedleIsNewHighScore: action.isNewHighScore,
+        stats: action.stats,
+        completedWord: state.targetWord,
+        showModal: true,
+        modalVariant: MODAL_VARIANT_RESULT,
+        modalTitle: "Time's Up!",
+        modalActionLabel: 'Play Again',
+        modalProgressLabel: action.isNewHighScore
+          ? `New High Score! Solved ${state.speedleScore} ${state.speedleScore === 1 ? 'word' : 'words'}.`
+          : `Solved ${state.speedleScore} ${state.speedleScore === 1 ? 'word' : 'words'} (Best: ${action.stats?.highScore ?? state.speedleScore}).`,
+      };
     case 'SET_DAILY_DATE_KEY':
       return { ...state, dailyDateKey: action.dailyDateKey };
     case 'SET_LADDER_WORDS':
@@ -372,6 +404,8 @@ const Wordle = ({ onBackToMenu }) => {
   const [state, dispatch] = useReducer(reducer, initialState);
   const inputRef = useRef();
   const menuRef = useRef();
+  const speedleMissedTimerRef = useRef(null);
+  const [speedleMissedWord, setSpeedleMissedWord] = useState(null);
   // Cache for word definitions to avoid unnecessary API calls
   const definitionCache = useRef({});
 
@@ -610,6 +644,78 @@ const Wordle = ({ onBackToMenu }) => {
     }
   };
 
+  const startSpeedleGame = useCallback(async () => {
+    dispatch({ type: 'SET_IS_LOADING', isLoading: true });
+    try {
+      const todayKey = getLocalDateKey();
+      const dailyWord = localStorage.getItem(getDailyTargetStorageKey(GAME_MODE_DAILY, todayKey));
+      const exclude = dailyWord ? [dailyWord] : [];
+      const newWord = await getRandomWord(exclude, DEFAULT_WORD_LENGTH);
+      dispatch({
+        type: 'RESET',
+        targetWord: newWord,
+        wordLength: DEFAULT_WORD_LENGTH,
+        resetStreak: true,
+        gameMode: GAME_MODE_SPEEDLE,
+        stats: loadStats(GAME_MODE_SPEEDLE),
+        speedleTimeLeft: SPEEDLE_DURATION_SECONDS,
+        speedleScore: 0,
+        speedleActive: true,
+        speedleIsNewHighScore: false,
+      });
+      resetModalState();
+      await loadClueForWord(newWord);
+    } catch (error) {
+      console.error('Error starting Speedle:', error);
+      showMessage('Error loading word. Please try again.');
+    } finally {
+      dispatch({ type: 'SET_IS_LOADING', isLoading: false });
+      refocusGameInput();
+    }
+  }, [loadClueForWord, resetModalState, refocusGameInput]);
+
+  const advanceSpeedleWord = useCallback(async (nextScore, currentTimeLeft) => {
+    try {
+      const newWord = await getRandomWord(state.targetWord ? [state.targetWord] : [], DEFAULT_WORD_LENGTH);
+      dispatch({
+        type: 'RESET',
+        targetWord: newWord,
+        wordLength: DEFAULT_WORD_LENGTH,
+        keepStreak: true,
+        resetStreak: false,
+        gameMode: GAME_MODE_SPEEDLE,
+        stats: state.stats,
+        speedleTimeLeft: currentTimeLeft,
+        speedleScore: nextScore,
+        speedleActive: true,
+        speedleIsNewHighScore: false,
+      });
+      await loadClueForWord(newWord);
+    } catch (error) {
+      console.error('Error loading next Speedle word:', error);
+      showMessage('Error loading word.');
+    } finally {
+      refocusGameInput();
+    }
+  }, [state.targetWord, state.stats, loadClueForWord, refocusGameInput]);
+
+  useEffect(() => {
+    if (state.gameMode !== GAME_MODE_SPEEDLE || !state.speedleActive || state.gameOver) {
+      return undefined;
+    }
+    const timerId = setInterval(() => {
+      if (state.speedleTimeLeft <= 1) {
+        clearInterval(timerId);
+        const { stats, isNewHighScore } = recordSpeedleResult({ wordsSolved: state.speedleScore });
+        dispatch({ type: 'SET_SPEEDLE_TIME_LEFT', speedleTimeLeft: 0 });
+        dispatch({ type: 'SET_SPEEDLE_RUN_END', stats, isNewHighScore });
+      } else {
+        dispatch({ type: 'SET_SPEEDLE_TIME_LEFT', speedleTimeLeft: state.speedleTimeLeft - 1 });
+      }
+    }, 1000);
+    return () => clearInterval(timerId);
+  }, [state.gameMode, state.speedleActive, state.gameOver, state.speedleTimeLeft, state.speedleScore]);
+
   const startLadderGame = useCallback(async () => {
     dispatch({ type: 'SET_IS_LOADING', isLoading: true });
     try {
@@ -842,6 +948,10 @@ const Wordle = ({ onBackToMenu }) => {
   };
 
   const handleNextWord = useCallback(async () => {
+    if (state.gameMode === GAME_MODE_SPEEDLE) {
+      await startSpeedleGame();
+      return;
+    }
     if (isLadderMode(state.gameMode)) {
       if (state.modalVariant === MODAL_VARIANT_LADDER_STAGE) {
         await startLadderStage({
@@ -1004,6 +1114,13 @@ const Wordle = ({ onBackToMenu }) => {
       const isFinalLadderStage = isLadderMode(state.gameMode) && state.ladderStageIndex === LADDER_WORD_LENGTHS.length - 1;
 
       setTimeout(async () => {
+        if (state.gameMode === GAME_MODE_SPEEDLE) {
+          const nextScore = state.speedleScore + 1;
+          dispatch({ type: 'INCREMENT_SPEEDLE_SCORE' });
+          showMessage(`Solved! +1 (${nextScore})`);
+          await advanceSpeedleWord(nextScore, state.speedleTimeLeft);
+          return;
+        }
         dispatch({ type: 'SET_GAME_OVER', gameOver: true });
         dispatch({ type: 'SET_IS_SUCCESS', isSuccess: true });
         dispatch({ type: 'SET_COMPLETED_WORD', completedWord: state.targetWord });
@@ -1055,6 +1172,18 @@ const Wordle = ({ onBackToMenu }) => {
     } else if (state.currentRow === MAX_GUESSES - 1) {
       const lossDailyKey = isDailyMode(state.gameMode) ? state.dailyDateKey : null;
       setTimeout(async () => {
+        if (state.gameMode === GAME_MODE_SPEEDLE) {
+          setSpeedleMissedWord(state.targetWord);
+          if (speedleMissedTimerRef.current) {
+            clearTimeout(speedleMissedTimerRef.current);
+          }
+          speedleMissedTimerRef.current = setTimeout(() => {
+            setSpeedleMissedWord(null);
+            speedleMissedTimerRef.current = null;
+          }, 3000);
+          await advanceSpeedleWord(state.speedleScore, state.speedleTimeLeft);
+          return;
+        }
         dispatch({ type: 'SET_GAME_OVER', gameOver: true });
         dispatch({ type: 'SET_COMPLETED_WORD', completedWord: state.targetWord });
         dispatch({ type: 'RESET_STREAK' });
@@ -1527,6 +1656,16 @@ const Wordle = ({ onBackToMenu }) => {
                 <button
                   onMouseDown={preventButtonFocus}
                   onClick={() => {
+                    dispatch({ type: 'SET_MENU_OPEN', menuOpen: false });
+                    startSpeedleGame();
+                  }}
+                  className="dropdown-item"
+                >
+                  Speedle (2:00)
+                </button>
+                <button
+                  onMouseDown={preventButtonFocus}
+                  onClick={() => {
                     dispatch({ type: 'SET_IS_CONTRAST_MODE', isContrastMode: !state.isContrastMode });
                     refocusGameInput();
                   }}
@@ -1580,6 +1719,24 @@ const Wordle = ({ onBackToMenu }) => {
       )}
       {state.isLoading && <div className="loading">Loading words...</div>}
       <div className="game-container">
+        {state.gameMode === GAME_MODE_SPEEDLE && (
+          <div
+            className={`speedle-status${speedleMissedWord || state.speedleTimeLeft <= 15 ? ' speedle-status--low' : ''}`}
+            aria-live="polite"
+          >
+            {speedleMissedWord ? (
+              <span>Missed! Word was {speedleMissedWord}</span>
+            ) : (
+              <>
+                <span>
+                  Time left: {Math.floor(state.speedleTimeLeft / 60)}:
+                  {String(state.speedleTimeLeft % 60).padStart(2, '0')}
+                </span>
+                <span>Score: {state.speedleScore}</span>
+              </>
+            )}
+          </div>
+        )}
         {isLadderMode(state.gameMode) && (
           <div className="ladder-progress">
             {state.gameMode === GAME_MODE_DAILY_LADDER ? 'Daily Ladder' : 'Ladder'}: Stage {state.ladderStageIndex + 1} of {LADDER_WORD_LENGTHS.length}: {state.activeWordLength}-letter word
