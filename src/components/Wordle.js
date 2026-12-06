@@ -14,6 +14,8 @@ const GAME_MODE_PRACTICE = 'practice';
 const GAME_MODE_LADDER = 'ladder';
 const GAME_MODE_DAILY_LADDER = 'daily-ladder';
 const GAME_MODE_SPEEDLE = 'speedle';
+const GAME_MODE_MUTATION = 'mutation';
+const MUTATION_INTERVAL = 2;
 const SPEEDLE_DURATION_SECONDS = 120;
 const MAX_GUESSES = 6;
 const DEFAULT_WORD_LENGTH = 5;
@@ -39,6 +41,7 @@ const getModeLabel = (mode) => {
   if (mode === GAME_MODE_DAILY_LADDER) return 'DAILY';
   if (mode === GAME_MODE_LADDER) return 'LADDER';
   if (mode === GAME_MODE_SPEEDLE) return 'SPEEDLE';
+  if (mode === GAME_MODE_MUTATION) return 'MUTATION';
   return 'INFINITE';
 };
 
@@ -183,6 +186,11 @@ const initialState = {
   speedleScore: 0,
   speedleActive: false,
   speedleIsNewHighScore: false,
+  mutationHistory: [],
+  mutationCount: 0,
+  mutationChain: [],
+  previousClue: null,
+  showPreviousClue: false,
   animateScore: false,
   animateStreak: false,
   stats: null,
@@ -192,6 +200,20 @@ const initialState = {
 
 function reducer(state, action) {
   switch (action.type) {
+    case 'MUTATE_TARGET_WORD':
+      return {
+        ...state,
+        targetWord: action.targetWord,
+        mutationHistory: [...state.mutationHistory, action.targetWord],
+        mutationCount: state.mutationCount + 1,
+        previousClue: state.clue || state.previousClue,
+        showPreviousClue: false,
+      };
+    case 'TOGGLE_PREVIOUS_CLUE':
+      return {
+        ...state,
+        showPreviousClue: !state.showPreviousClue,
+      };
     case 'RESET': {
       const alwaysShowClue = state.alwaysShowClue;
       const resetStreak = action.resetStreak;
@@ -201,6 +223,11 @@ function reducer(state, action) {
         ...initialState,
         ...boardState,
         targetWord: action.targetWord,
+        mutationHistory: action.mutationHistory ?? (action.targetWord ? [action.targetWord] : []),
+        mutationCount: 0,
+        mutationChain: action.mutationChain ?? [],
+        previousClue: null,
+        showPreviousClue: false,
         activeWordLength: wordLength,
         alwaysShowClue,
         showClue: alwaysShowClue ? true : false,
@@ -662,11 +689,88 @@ const Wordle = ({ onBackToMenu }) => {
         speedleScore: 0,
         speedleActive: true,
         speedleIsNewHighScore: false,
+  mutationHistory: [],
+  mutationCount: 0,
+  mutationChain: [],
+  previousClue: null,
+  showPreviousClue: false,
       });
       resetModalState();
       await loadClueForWord(newWord);
     } catch (error) {
       console.error('Error starting Speedle:', error);
+      showMessage('Error loading word. Please try again.');
+    } finally {
+      dispatch({ type: 'SET_IS_LOADING', isLoading: false });
+      refocusGameInput();
+    }
+  }, [loadClueForWord, resetModalState, refocusGameInput]);
+
+  const findOneLetterNeighbor = (word, dictionaryWords, excludeWords = []) => {
+    const excludeSet = new Set(excludeWords.map((w) => w.toUpperCase()));
+    const upperWord = word.toUpperCase();
+    const neighbors = dictionaryWords.filter((candidate) => {
+      const upperCandidate = candidate.toUpperCase();
+      if (upperCandidate.length !== upperWord.length || excludeSet.has(upperCandidate)) {
+        return false;
+      }
+      let diffs = 0;
+      for (let i = 0; i < upperWord.length; i++) {
+        if (upperWord[i] !== upperCandidate[i]) {
+          diffs += 1;
+          if (diffs > 1) return false;
+        }
+      }
+      return diffs === 1;
+    });
+    if (neighbors.length === 0) return null;
+    return neighbors[Math.floor(Math.random() * neighbors.length)].toUpperCase();
+  };
+
+  const findMutationChain = (dictionaryWords, chainLength = 3) => {
+    const shuffled = [...dictionaryWords].sort(() => Math.random() - 0.5);
+    for (const startWord of shuffled) {
+      const chain = [startWord.toUpperCase()];
+      let valid = true;
+      for (let step = 1; step < chainLength; step++) {
+        const nextWord = findOneLetterNeighbor(chain[step - 1], dictionaryWords, chain);
+        if (!nextWord) {
+          valid = false;
+          break;
+        }
+        chain.push(nextWord);
+      }
+      if (valid) return chain;
+    }
+    return null;
+  };
+
+  const startMutationGame = useCallback(async () => {
+    dispatch({ type: 'SET_IS_LOADING', isLoading: true });
+    try {
+      const words = await getDictionaryWords(null, DEFAULT_WORD_LENGTH);
+      let chain = [];
+      let newWord = await getRandomWord([], DEFAULT_WORD_LENGTH);
+      if (words && words.length > 0) {
+        const foundChain = findMutationChain(words, 3);
+        if (foundChain) {
+          chain = foundChain;
+          newWord = foundChain[0];
+        }
+      }
+      dispatch({
+        type: 'RESET',
+        targetWord: newWord,
+        wordLength: DEFAULT_WORD_LENGTH,
+        resetStreak: true,
+        gameMode: GAME_MODE_MUTATION,
+        stats: loadStats(GAME_MODE_MUTATION),
+        mutationChain: chain,
+      });
+      resetModalState();
+      await loadClueForWord(newWord);
+    } catch (error) {
+      console.error('Error starting Mutation mode:', error);
       showMessage('Error loading word. Please try again.');
     } finally {
       dispatch({ type: 'SET_IS_LOADING', isLoading: false });
@@ -689,6 +793,11 @@ const Wordle = ({ onBackToMenu }) => {
         speedleScore: nextScore,
         speedleActive: true,
         speedleIsNewHighScore: false,
+  mutationHistory: [],
+  mutationCount: 0,
+  mutationChain: [],
+  previousClue: null,
+  showPreviousClue: false,
       });
       await loadClueForWord(newWord);
     } catch (error) {
@@ -1218,9 +1327,36 @@ const Wordle = ({ onBackToMenu }) => {
         dispatch({ type: 'SET_SHOW_MODAL', showModal: true });
       }, revealDelay);
     } else {
-      setTimeout(() => {
-        dispatch({ type: 'SET_CURRENT_ROW', currentRow: state.currentRow + 1 });
+      const nextRow = state.currentRow + 1;
+      setTimeout(async () => {
+        dispatch({ type: 'SET_CURRENT_ROW', currentRow: nextRow });
         dispatch({ type: 'SET_CURRENT_GUESS', currentGuess: '' });
+
+        if (state.gameMode === GAME_MODE_MUTATION && nextRow % MUTATION_INTERVAL === 0) {
+          try {
+            let mutatedWord = state.mutationChain[state.mutationCount + 1] || null;
+            if (!mutatedWord) {
+              const words = await getDictionaryWords(null, state.activeWordLength);
+              mutatedWord = findOneLetterNeighbor(state.targetWord, words || [], state.mutationHistory);
+            }
+            if (mutatedWord) {
+              let changedIndex = -1;
+              for (let i = 0; i < state.targetWord.length; i++) {
+                if (state.targetWord[i] !== mutatedWord[i]) {
+                  changedIndex = i;
+                  break;
+                }
+              }
+              dispatch({ type: 'MUTATE_TARGET_WORD', targetWord: mutatedWord });
+              await loadClueForWord(mutatedWord);
+              showMessage(`Mutation! Letter #${changedIndex + 1} changed & clue updated.`);
+            } else {
+              showMessage('No valid mutation this turn!');
+            }
+          } catch (error) {
+            console.error('Error mutating word:', error);
+          }
+        }
       }, nextRowDelay);
     }
   };
@@ -1667,6 +1803,16 @@ const Wordle = ({ onBackToMenu }) => {
                 >
                   Speedle (2:00)
                 </button>
+                <button
+                  onMouseDown={preventButtonFocus}
+                  onClick={() => {
+                    dispatch({ type: 'SET_MENU_OPEN', menuOpen: false });
+                    startMutationGame();
+                  }}
+                  className="dropdown-item"
+                >
+                  Mutation
+                </button>
 
                 <div className="dropdown-divider" />
                 <div className="dropdown-section-label">Settings</div>
@@ -1802,8 +1948,28 @@ const Wordle = ({ onBackToMenu }) => {
           })}
         </div>
         {state.showClue && state.clue && (
-          <div className="clue-text" style={{marginBottom: 8, color: '#1a73e8', fontStyle: 'italic'}}>
-            {state.clue}
+          <div
+            className="clue-text"
+            onClick={() => {
+              if (state.gameMode === GAME_MODE_MUTATION && state.previousClue) {
+                dispatch({ type: 'TOGGLE_PREVIOUS_CLUE' });
+              }
+            }}
+            style={{
+              marginBottom: 8,
+              color: state.showPreviousClue ? '#6b7280' : '#1a73e8',
+              fontStyle: 'italic',
+              cursor: state.gameMode === GAME_MODE_MUTATION && state.previousClue ? 'pointer' : 'default',
+              userSelect: 'none',
+            }}
+            title={state.gameMode === GAME_MODE_MUTATION && state.previousClue ? 'Click to toggle previous clue' : undefined}
+          >
+            {state.showPreviousClue ? state.previousClue : state.clue}
+            {state.gameMode === GAME_MODE_MUTATION && state.previousClue && (
+              <span style={{ fontSize: '0.8em', marginLeft: 8, opacity: 0.75 }}>
+                ({state.showPreviousClue ? 'previous clue — click for current' : 'click for previous clue'})
+              </span>
+            )}
           </div>
         )}
         <div className="keyboard">
