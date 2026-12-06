@@ -2,6 +2,7 @@ const STATS_KEY_PREFIX = 'eleanordle:stats';
 const MODE_DAILY = 'daily';
 const MODE_LADDER = 'ladder';
 const MODE_DAILY_LADDER = 'daily-ladder';
+const MODE_SPEEDLE = 'speedle';
 
 const isDailyScopedMode = (mode) => mode === MODE_DAILY || mode === MODE_DAILY_LADDER;
 
@@ -17,15 +18,25 @@ const buildDistribution = (start, end) => {
 
 const getStatsKey = (mode = MODE_DAILY) => `${STATS_KEY_PREFIX}:${mode}`;
 
-const defaultStats = (mode = MODE_DAILY) => ({
-  played: 0,
-  won: 0,
-  currentStreak: 0,
-  maxStreak: 0,
-  guessDistribution: isLadderStatsMode(mode) ? buildDistribution(3, 18) : buildDistribution(1, 6),
-  totalGuessesOnWins: 0,
-  lastDailyCompleted: null,
-});
+const defaultStats = (mode = MODE_DAILY) => {
+  if (mode === MODE_SPEEDLE) {
+    return {
+      played: 0,
+      highScore: 0,
+      totalWordsSolved: 0,
+      lastScore: 0,
+    };
+  }
+  return {
+    played: 0,
+    won: 0,
+    currentStreak: 0,
+    maxStreak: 0,
+    guessDistribution: isLadderStatsMode(mode) ? buildDistribution(3, 18) : buildDistribution(1, 6),
+    totalGuessesOnWins: 0,
+    lastDailyCompleted: null,
+  };
+};
 
 export const loadStats = (mode = MODE_DAILY) => {
   try {
@@ -81,4 +92,27 @@ export const recordGameResult = ({ isSuccess, guessCount, dailyDateKey = null, m
   }
 
   return stats;
+};
+
+/**
+ * Record the result of a completed Speedle (Time Attack) run.
+ * Returns { stats, isNewHighScore }.
+ */
+export const recordSpeedleResult = ({ wordsSolved = 0 }) => {
+  const stats = loadStats(MODE_SPEEDLE);
+  const previousHigh = stats.highScore || 0;
+  const isNewHighScore = wordsSolved > previousHigh;
+
+  stats.played += 1;
+  stats.totalWordsSolved = (stats.totalWordsSolved || 0) + wordsSolved;
+  stats.lastScore = wordsSolved;
+  stats.highScore = Math.max(previousHigh, wordsSolved);
+
+  try {
+    localStorage.setItem(getStatsKey(MODE_SPEEDLE), JSON.stringify(stats));
+  } catch {
+    // ignore storage errors
+  }
+
+  return { stats, isNewHighScore };
 };

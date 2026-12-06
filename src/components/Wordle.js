@@ -1590,29 +1590,33 @@ const Wordle = ({ onBackToMenu }) => {
               <div className="burger-dropdown" ref={menuRef}>
 
                 {state.gameMode === GAME_MODE_DAILY && state.gameOver && (
-                  <button
-                    onMouseDown={preventButtonFocus}
-                    onClick={async () => {
-                      const shareText = buildShareText({
-                        dateKey: state.dailyDateKey,
-                        evaluations: state.evaluations,
-                        isSuccess: state.isSuccess,
-                      });
-                      try {
-                        await navigator.clipboard.writeText(shareText);
-                        showMessage('Copied share grid');
-                      } catch {
-                        showMessage('Copy failed');
-                      }
-                      dispatch({ type: 'SET_MENU_OPEN', menuOpen: false });
-                      refocusGameInput();
-                    }}
-                    className="dropdown-item"
-                  >
-                    Share Result
-                  </button>
+                  <>
+                    <button
+                      onMouseDown={preventButtonFocus}
+                      onClick={async () => {
+                        const shareText = buildShareText({
+                          dateKey: state.dailyDateKey,
+                          evaluations: state.evaluations,
+                          isSuccess: state.isSuccess,
+                        });
+                        try {
+                          await navigator.clipboard.writeText(shareText);
+                          showMessage('Copied share grid');
+                        } catch {
+                          showMessage('Copy failed');
+                        }
+                        dispatch({ type: 'SET_MENU_OPEN', menuOpen: false });
+                        refocusGameInput();
+                      }}
+                      className="dropdown-item"
+                    >
+                      Share Result
+                    </button>
+                    <div className="dropdown-divider" />
+                  </>
                 )}
 
+                <div className="dropdown-section-label">Game Modes</div>
                 <button
                   onMouseDown={preventButtonFocus}
                   onClick={() => {
@@ -1663,6 +1667,9 @@ const Wordle = ({ onBackToMenu }) => {
                 >
                   Speedle (2:00)
                 </button>
+
+                <div className="dropdown-divider" />
+                <div className="dropdown-section-label">Settings</div>
                 <button
                   onMouseDown={preventButtonFocus}
                   onClick={() => {
@@ -1695,6 +1702,9 @@ const Wordle = ({ onBackToMenu }) => {
                 >
                   {state.micEnabled ? 'Disable Microphone' : 'Enable Microphone'}
                 </button>
+
+                <div className="dropdown-divider" />
+                <div className="dropdown-section-label">Help</div>
                 <button
                   onMouseDown={preventButtonFocus}
                   onClick={() => {

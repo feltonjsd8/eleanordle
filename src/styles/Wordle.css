@@ -143,9 +143,24 @@
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
   display: flex;
   flex-direction: column;
-  min-width: 140px;
+  min-width: 185px;
   padding: 8px 0;
   z-index: 22;
+}
+
+.dropdown-section-label {
+  padding: 6px 20px 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #6c757d;
+}
+
+.dropdown-divider {
+  height: 1px;
+  background: #e9ecef;
+  margin: 6px 0;
 }
 
 .dropdown-item {
@@ -560,7 +575,42 @@
 }
 
 /* Media query for small screens to prevent title/icon collision */
+@media (max-width: 600px) {
+  .eleanordle-logo {
+    max-width: 220px;
+  }
+
+  .wordle-grid {
+    margin-bottom: 12px;
+  }
+
+  .wordle-tile {
+    width: 48px;
+    height: 48px;
+    font-size: 1.6rem;
+  }
+}
+
 @media (max-width: 400px) {
+  .eleanordle-logo {
+    max-width: 180px;
+  }
+
+  .wordle-grid {
+    gap: 4px;
+    margin-bottom: 10px;
+  }
+
+  .wordle-row {
+    gap: 4px;
+  }
+
+  .wordle-tile {
+    width: 42px;
+    height: 42px;
+    font-size: 1.4rem;
+  }
+
   .game-header h1 {
     font-size: 1.5rem; /* Reduce title size */
   }
@@ -660,6 +710,14 @@
 
 .wordle.dark:not(.contrast) .dropdown-item:hover {
   background: #2c2c2e;
+}
+
+.wordle.dark .dropdown-section-label {
+  color: #818384;
+}
+
+.wordle.dark .dropdown-divider {
+  background: #3a3a3c;
 }
 
 .wordle.dark:not(.contrast) .wordle-tile {
