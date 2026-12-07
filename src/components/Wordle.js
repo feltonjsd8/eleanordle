@@ -191,6 +191,7 @@ const initialState = {
   mutationChain: [],
   previousClue: null,
   showPreviousClue: false,
+  mutatedTiles: [],
   animateScore: false,
   animateStreak: false,
   stats: null,
@@ -208,6 +209,10 @@ function reducer(state, action) {
         mutationCount: state.mutationCount + 1,
         previousClue: state.clue || state.previousClue,
         showPreviousClue: false,
+        mutatedTiles:
+          typeof action.row === 'number' && typeof action.col === 'number' && action.col >= 0
+            ? [...state.mutatedTiles, { row: action.row, col: action.col }]
+            : state.mutatedTiles,
       };
     case 'TOGGLE_PREVIOUS_CLUE':
       return {
@@ -228,6 +233,7 @@ function reducer(state, action) {
         mutationChain: action.mutationChain ?? [],
         previousClue: null,
         showPreviousClue: false,
+        mutatedTiles: [],
         activeWordLength: wordLength,
         alwaysShowClue,
         showClue: alwaysShowClue ? true : false,
@@ -694,6 +700,7 @@ const Wordle = ({ onBackToMenu }) => {
   mutationChain: [],
   previousClue: null,
   showPreviousClue: false,
+  mutatedTiles: [],
       });
       resetModalState();
       await loadClueForWord(newWord);
@@ -798,6 +805,7 @@ const Wordle = ({ onBackToMenu }) => {
   mutationChain: [],
   previousClue: null,
   showPreviousClue: false,
+  mutatedTiles: [],
       });
       await loadClueForWord(newWord);
     } catch (error) {
@@ -1274,7 +1282,13 @@ const Wordle = ({ onBackToMenu }) => {
           dispatch({ type: 'SET_MODAL_VARIANT', modalVariant: MODAL_VARIANT_RESULT });
           dispatch({ type: 'SET_MODAL_TITLE', modalTitle: state.gameMode === GAME_MODE_DAILY ? 'Congratulations!' : 'Nice Solve' });
           dispatch({ type: 'SET_MODAL_ACTION_LABEL', modalActionLabel: state.gameMode === GAME_MODE_DAILY ? 'Close' : 'Next Word' });
-          dispatch({ type: 'SET_MODAL_PROGRESS_LABEL', modalProgressLabel: '' });
+          dispatch({
+            type: 'SET_MODAL_PROGRESS_LABEL',
+            modalProgressLabel:
+              state.gameMode === GAME_MODE_MUTATION && state.mutationHistory.length > 0
+                ? `Words: ${state.mutationHistory.join(' → ')}`
+                : '',
+          });
         }
         dispatch({ type: 'SET_SHOW_MODAL', showModal: true });
       }, revealDelay);
@@ -1312,7 +1326,13 @@ const Wordle = ({ onBackToMenu }) => {
           updatedStats = recordGameResult({ isSuccess: false, guessCount: MAX_GUESSES, dailyDateKey: lossDailyKey, mode: state.gameMode });
           dispatch({ type: 'SET_MODAL_TITLE', modalTitle: 'Game Over' });
           dispatch({ type: 'SET_MODAL_ACTION_LABEL', modalActionLabel: state.gameMode === GAME_MODE_DAILY ? 'Close' : 'Try Again' });
-          dispatch({ type: 'SET_MODAL_PROGRESS_LABEL', modalProgressLabel: '' });
+          dispatch({
+            type: 'SET_MODAL_PROGRESS_LABEL',
+            modalProgressLabel:
+              state.gameMode === GAME_MODE_MUTATION && state.mutationHistory.length > 0
+                ? `Words: ${state.mutationHistory.join(' → ')}`
+                : '',
+          });
         }
         dispatch({ type: 'SET_STATS', stats: updatedStats });
         try {
@@ -1347,9 +1367,13 @@ const Wordle = ({ onBackToMenu }) => {
                   break;
                 }
               }
-              dispatch({ type: 'MUTATE_TARGET_WORD', targetWord: mutatedWord });
+              dispatch({
+                type: 'MUTATE_TARGET_WORD',
+                targetWord: mutatedWord,
+                row: nextRow,
+                col: changedIndex,
+              });
               await loadClueForWord(mutatedWord);
-              showMessage(`Mutation! Letter #${changedIndex + 1} changed & clue updated.`);
             } else {
               showMessage('No valid mutation this turn!');
             }
@@ -1926,12 +1950,17 @@ const Wordle = ({ onBackToMenu }) => {
                   }
                 }}
               >
-                {Array.from({ length: state.activeWordLength }, (_, index) => (
-                  <div
-                    key={index}
-                    className={`wordle-tile ${getTileClass(guess[index], index, rowIndex)}${rowIndex === state.currentRow && state.invalidGuess ? ' invalid' : ''}`}
-                    style={getFlipDelay(index)}
-                  >
+                {Array.from({ length: state.activeWordLength }, (_, index) => {
+                  const isMutatedTile = state.mutatedTiles.some(
+                    (t) => t.row === rowIndex && t.col === index
+                  );
+                  return (
+                    <div
+                      key={index}
+                      className={`wordle-tile ${getTileClass(guess[index], index, rowIndex)}${rowIndex === state.currentRow && state.invalidGuess ? ' invalid' : ''}${isMutatedTile ? ' mutated' : ''}`}
+                      style={getFlipDelay(index)}
+                      title={isMutatedTile ? 'This letter position mutated' : undefined}
+                    >
                     {rowIndex === state.revealedAnswerRow ? state.targetWord[index] : (rowIndex === state.currentRow ? state.currentGuess[index] || '' : state.guesses[rowIndex][index] || '')}
                     {state.isContrastMode && state.evaluations[rowIndex] && state.revealedLetters[rowIndex][index] && (
                       <div className="contrast-icon" aria-hidden="true">
@@ -1941,8 +1970,9 @@ const Wordle = ({ onBackToMenu }) => {
                       </div>
                     )}
                     
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
