@@ -1,15 +1,15 @@
 {
   "files": {
     "main.css": "/eleanordle/static/css/main.3c906772.css",
-    "main.js": "/eleanordle/static/js/main.e5156031.js",
+    "main.js": "/eleanordle/static/js/main.0f8829a4.js",
     "static/js/510.1b3da899.chunk.js": "/eleanordle/static/js/510.1b3da899.chunk.js",
     "index.html": "/eleanordle/index.html",
     "main.3c906772.css.map": "/eleanordle/static/css/main.3c906772.css.map",
-    "main.e5156031.js.map": "/eleanordle/static/js/main.e5156031.js.map",
+    "main.0f8829a4.js.map": "/eleanordle/static/js/main.0f8829a4.js.map",
     "510.1b3da899.chunk.js.map": "/eleanordle/static/js/510.1b3da899.chunk.js.map"
   },
   "entrypoints": [
     "static/css/main.3c906772.css",
-    "static/js/main.e5156031.js"
+    "static/js/main.0f8829a4.js"
   ]
 }
